@@ -12,3 +12,17 @@ uploads/
 coverage/
 .DS_Store
 Thumbs.db
+app.env
+smtp_password
+secrets/
+*.crt
+*.p12
+.envrc
+compose.override.yaml
+
+*.env
+*.env.*
+!*.env.example
+!.env.example
+compose.override.yml
+docker-compose.override.yml

@@ -122,6 +122,8 @@ form.onsubmit=async e=>{
  busy(true);message('Передаём письмо и вложения…');
  try{
   const res=await fetch('/api/remarks',{method:'POST',body:data,headers:{'Idempotency-Key':attempt,'X-Mail-Mode':config.mode},signal:AbortSignal.timeout(100000)});
+  if(res.status===429)return message('Слишком много запросов. Повторите через минуту.',true);
+  if(res.status===413)return message('Размер или количество вложений превышает лимит. Уменьшите объём заявки.',true);
   const result=await res.json();
   if(!res.ok){if(res.status===409)clearAttempt();message(result.error||'Ошибка отправки. Данные остались в форме.',true);return}
   if(!result.id||result.mode!==config.mode)throw Error();

@@ -1,31 +1,11 @@
 'use strict';
 const {randomBytes}=require('node:crypto');
 const nodemailer=require('nodemailer');
-const {SMTPServer}=require('smtp-server');
-const loopback='127.0.0.1';
-const MiB=1024**2;
+const {loopback,MiB}=require('./config.cjs');
 const ttl=600000;
-const address=/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-function number(value,def,max){
- const n=Number(value??def);
- if(!Number.isInteger(n)||n<1||n>max)throw Error('Проверьте числовые параметры в .env');
- return n;
-}
-function settings(env){
- const mode=env.MAIL_MODE??'mock';
- const limits={maxFiles:number(env.MAX_FILES,20,100),maxBytes:number(env.MAX_TOTAL_MB,20,100)*MiB};
- if(mode==='mock')return {...limits,mode,from:'landing@nametkin-tower.invalid',to:'desk@nametkin-tower.invalid'};
- if(mode!=='smtp')throw Error('Укажите MAIL_MODE=mock или smtp');
- const {SMTP_HOST:host,SMTP_SECURITY:security,SMTP_USER:user,SMTP_PASS:pass,MAIL_FROM:from,MAIL_TO:to}=env;
- if(!host||!/^[a-zA-Z0-9.-]+$/.test(host)||!['tls','starttls'].includes(security)||
-    !user||!pass||![from,to].every(v=>v&&address.test(v))||
-    [host,from,to].some(v=>/\.invalid$/i.test(v)))throw Error('Для SMTP заполните параметры шлюза и адреса в .env');
- const secure=security==='tls';
- return {...limits,mode,from,to,transport:{host,port:number(env.SMTP_PORT,secure?465:587,65535),
-  secure,requireTLS:!secure,tls:{rejectUnauthorized:true,minVersion:'TLSv1.2'},auth:{user,pass}}};
-}
 // Local sink. Only the server process has the single-use SMTP credentials.
 async function mockGateway(cfg){
+ const {SMTPServer}=require('smtp-server');
  const pending=new Map(),inbox=new Map();
  let used=0;
  function forget(key){
@@ -96,4 +76,4 @@ async function gateway(cfg){
   }
  };
 }
-module.exports={gateway,settings,ttl,MiB,loopback,address};
+module.exports={gateway,ttl};

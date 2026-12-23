@@ -3,7 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {start}=require('./server.cjs');
-const {settings}=require('./mail.cjs');
+const {settings}=require('./config.cjs');
 function sample(){
  const f=new FormData();
  for(const [k,v] of Object.entries({fio:'Иван Тестов',email:'owner@example.invalid',phone:'+7 (999) 111-22-33',building:'2А',floor:'5',flat:'102',project:'Наметкин Тауэр',consent:'on',remarks:'Проверить окно'}))f.set(k,v);
