@@ -1,0 +1,34 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Приём замечаний — «Наметкин Тауэр»</title><link rel="stylesheet" href="style.css"></head><body>
+<main class="layout">
+<aside class="hero" aria-label="Наметкин Тауэр"><div class="brand"><img src="logo.svg" alt="Наметкин Тауэр"><img src="osnova.svg" alt="ГК Основа"></div></aside>
+<section class="content">
+<h1>Приём замечаний <span>«Наметкин Тауэр»</span></h1>
+<p class="lead">Укажите секцию, этаж и номер апартаментов. Приложите акт осмотра или опишите замечания.</p>
+<form autocomplete="off" action="/api/remarks" enctype="multipart/form-data" method="post">
+<input type="hidden" name="project" value="Наметкин Тауэр">
+<div class="grid">
+<label class="row wide"><span>Фамилия, имя и отчество<span class="required-mark" aria-hidden="true">*</span></span><input class="field" placeholder="Иванов Иван Иванович" name="fio" required pattern=".*\S.*"></label>
+<label class="row"><span>Телефон<span class="required-mark" aria-hidden="true">*</span></span><input class="field" type="tel" placeholder="+7 (___) ___-__-__" name="phone" required></label>
+<label class="row"><span>Электронная почта<span class="required-mark" aria-hidden="true">*</span></span><input type="email" placeholder="mail@example.ru" class="field" name="email" required></label>
+<div class="address wide">
+<label class="row"><span>Секция<span class="required-mark" aria-hidden="true">*</span></span><input class="field" placeholder="2" name="building" maxlength="30" required pattern=".*\S.*"></label>
+<label class="row"><span>Этаж<span class="required-mark" aria-hidden="true">*</span></span><input class="field" placeholder="5" name="floor" inputmode="numeric" maxlength="3" required pattern="[0-9]{1,3}" title="Укажите этаж цифрами"></label>
+<label class="row"><span>Номер апартаментов<span class="required-mark" aria-hidden="true">*</span></span><input class="field" placeholder="125" name="flat" maxlength="30" required pattern=".*\S.*"></label>
+</div>
+<label class="row wide"><span id="remark-label">Замечания или файлы<span class="required-mark" aria-hidden="true">*</span></span><textarea class="field" name="remarks" aria-describedby="remark-hint" placeholder="Укажите, где и что нужно исправить"></textarea></label>
+</div>
+<div id="remark-hint" role="alert"></div>
+<div class="uploads"><input type="file" id="files" hidden multiple><button class="drop" type="button"><span class="round"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20.5 11.5-8.8 8.8a6 6 0 0 1-8.5-8.5l9.1-9.1a4 4 0 0 1 5.7 5.7L8.8 17.6a2 2 0 0 1-2.8-2.8l8.4-8.4"/></svg></span><span><span class="pick-label">Прикрепить файлы</span><small>Поддерживаются все форматы</small></span></button>
+<div class="summary" role="status" aria-atomic="true"><span id="counter">Прикреплено файлов: 0</span><span id="total"></span></div>
+<div id="feedback" role="status"></div><ul id="list" aria-label="Прикреплённые файлы"></ul>
+<dialog id="viewer" aria-label="Просмотр вложения"><figure><div class="stage"></div><figcaption></figcaption></figure><button type="button" class="close" aria-label="Закрыть просмотр">×</button></dialog></div><div id="limits"></div>
+<label class="privacy"><input type="checkbox" required name="consent"><span>Ознакомлен(а) с <a href="https://gk-osnova.ru/Politika_obrabotki_personalnykh_dannykh.pdf" target="_blank" rel="noopener noreferrer">Политикой обработки персональных данных</a> и даю <a href="https://gk-osnova.ru/agreement" target="_blank" rel="noopener noreferrer">согласие</a> на их обработку.<span class="required-mark" aria-hidden="true">*</span></span></label><button class="cta" type="submit">Отправить замечания <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<div id="status" role="status"></div><p class="note">Проверяем подключение…</p></form></section>
+<section class="content finished" id="done-screen" aria-labelledby="done-title" hidden>
+<div class="checkmark" aria-hidden="true"><svg width="48" height="48" viewBox="0 0 48 48" fill="none"><path d="M10 24.5 20.5 35 38 14" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<h1 id="done-title" tabindex="-1">Замечания приняты</h1>
+<p class="destination"></p>
+<button type="button" class="cta" id="new-remark"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>Добавить новое замечание</button>
+<p class="explanation"></p><div class="details"></div>
+</section></main>
+<script src="attachments.js"></script><script src="form.js"></script></body></html>
