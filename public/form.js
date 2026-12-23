@@ -33,7 +33,7 @@ const entry=form.closest('.content'),doneScreen=document.querySelector('#done-sc
 const details=doneScreen.querySelector('.details'),newRemark=doneScreen.querySelector('#new-remark');
 function completeForm(explanation){
  const field=name=>form.elements.namedItem(name).value.trim();
- doneScreen.querySelector('.destination').textContent=(field('project')==='Малиново'?'ЖК «Малиново» · Корпус ':'«Наметкин Тауэр» · Секция ')+field('building')+' · Этаж '+field('floor')+(field('project')==='Малиново'?' · Квартира ':' · Апартаменты ')+field('flat');
+ doneScreen.querySelector('.destination').textContent='«Наметкин Тауэр» · Секция '+field('building')+' · Этаж '+field('floor')+' · Апартаменты '+field('flat');
  doneScreen.querySelector('.explanation').textContent=explanation;
  details.replaceChildren();
  textField.value='';form.elements.namedItem('consent').checked=false;
@@ -85,6 +85,7 @@ async function configure(){
   if(!res.ok)throw Error();
   const cfg=await res.json();
   if(!['mock','smtp'].includes(cfg.mode)||!cfg.maxBytes||!cfg.maxFiles)throw Error();
+  if(cfg.project!==form.elements.namedItem('project').value)throw Error();
   config=cfg;
   note.textContent=cfg.mode==='mock'?'Тестовый режим. Используйте вымышленные данные. Заявка сохраняется локально. Письма наружу не отправляются.':'После приёма заявки появится код обращения.';
   showLimit();
