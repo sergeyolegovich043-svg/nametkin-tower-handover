@@ -118,3 +118,6 @@ h1,h2,.row,.summary,.drop,.filename{color:var(--color-primary)}
 .privacy input{border-color:#879ba0}
 @media(min-width:801px) and (max-width:980px){.address{grid-template-columns:1fr 1fr 1.5fr}.address .row{font-size:14px}}
 @media(max-width:540px){.hero{background-position:45% 50%}.content h1{font-size:clamp(23px,7.8vw,32px)}}
+
+#done-title{text-wrap:balance}
+.details .save{display:block;margin:auto}

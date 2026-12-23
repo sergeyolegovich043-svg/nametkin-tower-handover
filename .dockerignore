@@ -16,3 +16,13 @@ public/*
 !public/osnova.svg
 !public/cover.webp
 !public/font.woff2
+
+!queue.cjs
+!queue-admin.cjs
+!public/malinovo/
+public/malinovo/*
+!public/malinovo/index.html
+!public/malinovo/style.css
+!public/malinovo/logo.svg
+!public/malinovo/osnova.svg
+!public/malinovo/cover.webp

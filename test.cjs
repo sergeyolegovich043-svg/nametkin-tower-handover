@@ -21,18 +21,19 @@ test('SMTP требует явной настройки транспорта и 
  assert.equal(settings({...env,MAIL_MODE:'mock'}).transport,undefined)
 });
 test('Локальный SMTP, повтор, вложения и проверка входных данных',async t=>{
- const app=await start({PORT:0,MAX_TOTAL_MB:1,MAX_FILES:2});t.after(()=>app.close());
+ const app=await start({DATA_DIR:temp(t),PORT:0,MAX_TOTAL_MB:1,MAX_FILES:2});t.after(async()=>{await app.close(); t.cleanup()});
  const key=randomUUID(),body=sample();
  const pair=await Promise.all([post(app,body,key),post(app,body,key)]);
- assert.equal(pair[0].status,200);assert.equal(pair[1].status,200);
+ assert.equal(pair[0].status,202);assert.equal(pair[1].status,202);
  const ok=await pair[0].json();assert.deepEqual(ok,await pair[1].json());
  assert.equal(ok.mode,'mock');
+ await app.queue.wake();
  const preview=await fetch(app.origin+'/api/preview',{method:'POST',headers:{Origin:app.origin,'X-Preview-Key':ok.key}});
- assert.equal(preview.status,200);assert.match(await preview.text(),/To: desk@nametkin-tower.invalid/i);
+ assert.equal(preview.status,200);assert.match(await preview.text(),/To: desk@nametkin.invalid/i);
  const bad=sample();bad.set('floor','abc');assert.equal((await post(app,bad)).status,422);
  body.set('remarks','');body.append('files',new Blob(['abc']),'План.dwg');
  assert.equal((await post(app,body,key)).status,409);
- assert.equal((await post(app,body)).status,200);
+ assert.equal((await post(app,body)).status,202);
  body.append('files',new Blob([new Uint8Array(1024*1024)]),'2.bin');
  assert.equal((await post(app,body)).status,413);
  body.delete('files');assert.equal((await post(app,body)).status,422);
@@ -46,11 +47,10 @@ test('Локальный SMTP, повтор, вложения и проверк�
  assert.equal((await fetch(app.origin+'/.env')).status,404);
  assert.equal((await fetch(app.origin+'/api/preview',{method:'POST',headers:{Origin:app.origin}})).status,404)
 });
-test('Повторная попытка после отказа транспорта',async t=>{
- let attempts=0;
- const app=await start({PORT:0},{mail:{close(){},async send(){if(++attempts===1)throw Error('offline');return {id:'test',mode:'mock'}}}});
- t.after(()=>app.close());const key=randomUUID();
- assert.equal((await post(app,sample(),key)).status,502);
- assert.equal((await post(app,sample(),key)).status,200);
- assert.equal(attempts,2)
-});
+
+function temp(t){
+ const io=require('node:fs');
+ const dir=io.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'handover-'));
+ t.cleanup=()=>io.rmSync(dir,{recursive:true,force:true});
+ return dir;
+}

@@ -38,36 +38,49 @@ function settings(env) {
   if (![loopback, '0.0.0.0'].includes(bind) || (!production && (bind !== loopback || env.PUBLIC_ORIGIN))) {
     throw Error('Публикация за прокси требует NODE_ENV=production.');
   }
-  let origin;
-  if (production) {
-    if (mode !== 'smtp') throw Error('Для production требуется MAIL_MODE=smtp.');
-    try {
-      const url = new URL(env.PUBLIC_ORIGIN);
-      if (url.protocol !== 'https:' || url.origin !== env.PUBLIC_ORIGIN ||
-          url.hostname.endsWith('.invalid')) throw Error();
-      origin = url.origin;
-    } catch {
-      throw Error('Задайте PUBLIC_ORIGIN в формате https://host без пути и завершающего слеша.');
+  if (production && mode !== 'smtp') throw Error('Для production требуется MAIL_MODE=smtp.');
+  if (!['mock','smtp'].includes(mode)) throw Error('Укажите MAIL_MODE=mock или smtp.');
+  function site(code, title, prefix, building, flat) {
+    const origin = env[prefix + '_ORIGIN'] || (code === 'nametkin' ? env.PUBLIC_ORIGIN : undefined);
+    const to = mode === 'mock' ? 'desk@' + code + '.invalid' : env[prefix + '_MAIL_TO'] || env.MAIL_TO;
+    if (production) {
+      try {
+        const url = new URL(origin);
+        if (url.protocol !== 'https:' || url.origin !== origin || url.hostname.endsWith('.invalid')) throw Error();
+      } catch {
+        throw Error('Проверьте ' + prefix + '_ORIGIN. Нужен HTTPS без пути и последнего слеша.');
+      }
+    } else if (origin) throw Error('Внешние домены требуют production.');
+    if (!to || !address.test(to) || (mode === 'smtp' && /\.invalid$/i.test(to))) {
+      throw Error('Укажите адрес SD в ' + prefix + '_MAIL_TO или MAIL_TO.');
     }
+    return {code,title,origin,to,building,flat};
   }
+  const sites = [
+    site('nametkin','Наметкин Тауэр','NAMETKIN','Секция','Апартаменты'),
+    site('malinovo','Малиново','MALINOVO','Корпус','Квартира')
+  ];
+  if (production && sites[0].origin === sites[1].origin) throw Error('Домены проектов должны различаться.');
+  const maxBytes = number(env.MAX_TOTAL_MB, 500, 2048) * MiB;
   const limits = {
-    production, origin, mode, bind,
-    maxFiles: number(env.MAX_FILES, 20, 100),
-    maxBytes: number(env.MAX_TOTAL_MB, 20, 100) * MiB,
-    perMinute: number(env.MAX_REQUESTS_PER_MINUTE, 60, 600)
+    production, sites, mode, bind,
+    storage:path.resolve(env.DATA_DIR || path.join(__dirname, '.data'), mode),
+    maxFiles:number(env.MAX_FILES, 20, 100), maxBytes,
+    maxFile:Math.min(number(env.MAX_FILE_MB, 200, 2048) * MiB, maxBytes),
+    days:number(env.RETENTION_DAYS, 7, 90),
+    perMinute:number(env.MAX_REQUESTS_PER_MINUTE, 60, 600)
   };
-  if (mode === 'mock') return {...limits, from:'landing@nametkin-tower.invalid', to:'desk@nametkin-tower.invalid'};
-  if (mode !== 'smtp') throw Error('Укажите MAIL_MODE=mock или smtp.');
-  const {SMTP_HOST:host, SMTP_SECURITY:security, SMTP_USER:user, MAIL_FROM:from, MAIL_TO:to} = env;
+  if (mode === 'mock') return {...limits, from:'landing@handover.invalid'};
+  const {SMTP_HOST:host, SMTP_SECURITY:security, SMTP_USER:user, MAIL_FROM:from} = env;
   const pass = password(env);
   if (!host || !/^[a-zA-Z0-9.-]+$/.test(host) || !['tls', 'starttls'].includes(security) ||
-      !user || !pass || /[\0\r\n]/.test(user + pass) || ![from,to].every(v => v && address.test(v)) ||
-      [host,from,to].some(v => /\.invalid$/i.test(v)) || env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+      !user || !pass || /[\0\r\n]/.test(user + pass) || !from || !address.test(from) ||
+      [host,from].some(v => /\.invalid$/i.test(v)) || env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
     throw Error('Проверьте параметры SMTP, TLS, MAIL_FROM и MAIL_TO.');
   }
   const secure = security === 'tls';
   const port = number(env.SMTP_PORT, secure ? 465 : 587, 65535);
-  return {...limits, from, to, transport:{
+  return {...limits, from, transport:{
     host, port, secure, requireTLS:!secure,
     tls:{rejectUnauthorized:true, minVersion:'TLSv1.2'},
     auth:{user,pass}, connectionTimeout:10000, greetingTimeout:10000, socketTimeout:45000,

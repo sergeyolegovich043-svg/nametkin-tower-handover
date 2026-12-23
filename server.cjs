@@ -1,7 +1,8 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
-const {randomUUID,createHash}=require('node:crypto');
-const {gateway,ttl}=require('./mail.cjs');
+const {randomUUID}=require('node:crypto');
+const {openQueue}=require('./queue.cjs');
+const {gateway}=require('./mail.cjs');
 const {loadEnvironment,settings,MiB,address}=require('./config.cjs');
 const {parseForm,Problem}=require('./upload.cjs');
 const root=path.join(__dirname,'public');
@@ -11,35 +12,30 @@ const types={'index.html':'text/html; charset=utf-8','form.js':'text/javascript;
 function json(res,status,body){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body))
 }
-async function decode(req,cfg){
+async function decode(req,cfg,site,directory){
  const type=req.headers['content-type']||'';
  if(!/^multipart\/form-data\s*;/i.test(type))throw new Problem(415,'Ожидается заполненная форма.');
  const len=Number(req.headers['content-length']);
  if(!Number.isSafeInteger(len)||len<1)throw new Problem(411,'Не указан размер запроса.');
  if(len>cfg.maxBytes+MiB)throw new Problem(413,'Превышен допустимый размер заявки.');
- const {field,attachments}=await parseForm(req,cfg);
+ const {field,attachments}=await parseForm(req,cfg,directory);
  const fio=field('fio',200),phone=field('phone',32),email=field('email',254),building=field('building',30),floor=field('floor',3),flat=field('flat',30),remarks=field('remarks',20000);
- if(field('project',50)!=='Наметкин Тауэр')throw new Problem(422,'Проверьте выбранный проект.');
+ if(field('project',50)!==site.title)throw new Problem(422,'Проверьте выбранный проект.');
  if(field('consent',5)!=='on')throw new Problem(422,'Подтвердите согласие на обработку данных.');
- if(!building||!/^\d{1,3}$/.test(floor)||!flat)throw new Problem(422,'Укажите секцию, этаж и номер апартаментов.');
+ if(!building||!/^\d{1,3}$/.test(floor)||!flat)throw new Problem(422,'Проверьте адрес и этаж.');
  if(!fio||!address.test(email)||!/^\+7\d{10}$/.test(phone.replace(/[ ()-]/g,'')))
   throw new Problem(422,'Проверьте ФИО, телефон и электронную почту.');
  if(!attachments.length&&!remarks)throw new Problem(422,'Опишите замечания или приложите файл.');
- return {fio,phone,email,building,floor,flat,remarks,attachments};
-}
-function signature(data){
- const {attachments,...fields}=data;
- const hash=createHash('sha256').update(JSON.stringify(fields));
- for(const f of attachments)hash.update(JSON.stringify([f.filename,f.content.length])).update(f.content);
- return hash.digest('hex')
+ return {site,fio,phone,email,building,floor,flat,remarks,attachments};
 }
 async function start(env,options={}){
  const cfg=settings(env),port=Number(env.PORT??18766);
  if(!Number.isInteger(port)||(cfg.production&&port===0&&!options.mail)||port<0||port>65535)throw Error('Проверьте PORT');
  const mail=options.mail||await gateway(cfg);
- const receipts=new Map();
- let active=0, origin, host, windowStart=0, count=0;
- const server=http.createServer({requestTimeout:120000,headersTimeout:12000},async(req,res)=>{
+ let queue;
+ try {queue=openQueue(cfg,mail)}catch(e){await mail.close();throw e}
+ let active=0, reserved=0, windowStart=0, count=0;
+ const server=http.createServer({requestTimeout:3600000,headersTimeout:12000},async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
@@ -47,27 +43,28 @@ async function start(env,options={}){
   res.setHeader('X-Frame-Options','DENY');
   res.setHeader('Cross-Origin-Resource-Policy','same-origin');
   try{
-   const route=req.url;
+   const route=req.url.split('?')[0];
    if(req.method==='GET' && route==='/healthz')return json(res,200,{status:'ok'});
-   if(req.headers.host!==host ||
-      (cfg.production && req.headers['x-forwarded-proto']!=='https'))
+   const site=cfg.sites.find(s=>new URL(s.origin).host===req.headers.host);
+   if(!site || (cfg.production && req.headers['x-forwarded-proto']!=='https'))
      throw new Problem(403,'Неверный адрес сайта.');
    if(req.method==='GET'){
     if(route==='/favicon.ico'){res.writeHead(204);return res.end()}
-    if(route==='/api/config')return json(res,200,{mode:cfg.mode,maxFiles:cfg.maxFiles,maxBytes:cfg.maxBytes});
+    if(route==='/api/config')return json(res,200,{mode:cfg.mode,project:site.title,maxFile:cfg.maxFile,maxFiles:cfg.maxFiles,maxBytes:cfg.maxBytes});
     const asset=route==='/'?'index.html':route.slice(1);
     if(Object.hasOwn(types,asset)){
-     const bytes=await fs.promises.readFile(path.join(root,asset));
+     const theme=site.code==='malinovo' && !['attachments.js','form.js','font.woff2'].includes(asset) ? 'malinovo' : '';
+     const bytes=await fs.promises.readFile(path.join(root,theme,asset));
      res.writeHead(200,{'Content-Type':types[asset]});return res.end(bytes)
     }
    }
    if(req.method!=='POST'||!['/api/remarks','/api/preview'].includes(route))throw new Problem(404,'Страница не найдена.');
    if(route==='/api/preview'&&cfg.mode!=='mock')throw new Problem(404,'Страница не найдена.');
-   if(req.headers.origin!==origin)throw new Problem(403,'Откройте форму на сайте проекта.');
+   if(req.headers.origin!==site.origin)throw new Problem(403,'Откройте форму на сайте проекта.');
    if(route==='/api/preview'){
     const eml=mail.read(req.headers['x-preview-key']);
     if(!eml)throw new Problem(404,'Копия письма больше недоступна.');
-    res.writeHead(200,{'Content-Type':'message/rfc822','Content-Disposition':'attachment; filename="nametkin-tower.eml"'});return res.end(eml)
+    res.writeHead(200,{'Content-Type':'message/rfc822','Content-Disposition':'attachment; filename="handover.eml"'});return res.end(eml)
    }
    if(cfg.production){
     const now=Date.now();
@@ -81,34 +78,46 @@ async function start(env,options={}){
    if(req.headers['x-mail-mode']!==cfg.mode)throw new Problem(409,'Режим работы изменился. Обновите страницу.');
    const key=req.headers['idempotency-key'];
    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(key||''))throw new Problem(400,'Не указан идентификатор отправки.');
+   const length=Number(req.headers['content-length']);
+   if(!Number.isSafeInteger(length)||length<1)throw new Problem(411,'Отсутствует размер запроса.');
+   if(length>cfg.maxBytes+MiB)throw new Problem(413,'Превышен размер заявки.');
+   const stat=fs.statfsSync(cfg.storage);
+   if(stat.bavail*stat.bsize < reserved+length+256*MiB)throw new Problem(503,'Недостаточно места. Повторите отправку позже.');
+   const id=randomUUID(), directory=queue.dir(id);
    active++;
+   reserved+=length;
+   let committed=false;
    try{
-    const fields=await decode(req,cfg),digest=signature(fields);
-    let receipt=receipts.get(key);
-    if(receipt&&receipt.digest!==digest)throw new Problem(409,'Состав заявки изменился. Повторите отправку.');
-    if(!receipt){
-     const result=mail.send(fields,randomUUID());
-     receipt={digest,result};receipts.set(key,receipt);
-     result.then(()=>setTimeout(()=>receipts.delete(key),ttl).unref(),()=>receipts.delete(key));
-    }
-    try{return json(res,200,await receipt.result)}
-    catch(e){
-     if(e.responseCode===552)throw new Problem(413,'Почтовый шлюз отклонил размер письма. Уменьшите объём файлов.');
-     throw new Problem(502,'Нет подтверждения от почтового шлюза. Данные остались в форме.')
-    }
-   }finally{active--}
+     await fs.promises.mkdir(directory,{mode:0o700});
+     const data=await decode(req,cfg,site,directory);
+     const saved=queue.accept(id,key,data);
+     committed=saved.id===id;
+     return json(res,202,{mode:cfg.mode,id:saved.id, status:'queued',
+       ...(cfg.mode==='mock'?{key:saved.preview}:{})});
+   }finally{
+     active--;
+     reserved-=length;
+     if(!committed)await fs.promises.rm(directory,{force:true,recursive:true});
+   }
   }catch(e){if(!res.headersSent)json(res,e.status||500,{error:e instanceof Problem?e.message:'Сбой сервера. Данные остались в форме.'})}
  });
  try{await new Promise((ok,fail)=>{server.once('error',fail);server.listen(port,cfg.bind,ok)})}
- catch(e){await mail.close();throw e}
+ catch(e){await queue.close();await mail.close();throw e}
  const localOrigin='http://127.0.0.1:'+server.address().port;
- origin=cfg.origin||localOrigin;
- host=new URL(origin).host;
- return {origin,localOrigin,mode:cfg.mode,async close(){await new Promise(resolve=>server.close(resolve));await mail.close()}}
+ if(!cfg.production){
+   cfg.sites[0].origin=localOrigin;
+   cfg.sites[1].origin='http://localhost:'+server.address().port;
+ }
+ return {origin:cfg.sites[0].origin,sites:cfg.sites,localOrigin,mode:cfg.mode,queue,
+   async close(){
+    await new Promise(resolve=>server.close(resolve));
+    await queue.close();
+    await mail.close();
+   }};
 }
 if(require.main===module){
  Promise.resolve().then(()=>start(loadEnvironment())).then(app=>{
-  console.log(app.mode==='mock'?'Local SMTP simulator':'SMTP gateway',app.origin);
+  console.log(app.mode==='mock'?'Local SMTP simulator':'SMTP gateway',app.sites.map(s=>s.origin).join(' '));
   for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>app.close());
  }).catch(err=>{console.error(err.code==='EADDRINUSE'?'Порт занят. Проверьте уже открытый сервер.':err.message);process.exitCode=1})
 }

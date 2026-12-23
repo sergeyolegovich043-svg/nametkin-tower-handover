@@ -33,7 +33,7 @@ const entry=form.closest('.content'),doneScreen=document.querySelector('#done-sc
 const details=doneScreen.querySelector('.details'),newRemark=doneScreen.querySelector('#new-remark');
 function completeForm(explanation){
  const field=name=>form.elements.namedItem(name).value.trim();
- doneScreen.querySelector('.destination').textContent='«Наметкин Тауэр» · Секция\u00a0'+field('building')+' · Этаж\u00a0'+field('floor')+' · Апартаменты\u00a0'+field('flat');
+ doneScreen.querySelector('.destination').textContent=(field('project')==='Малиново'?'ЖК «Малиново» · Корпус ':'«Наметкин Тауэр» · Секция ')+field('building')+' · Этаж '+field('floor')+(field('project')==='Малиново'?' · Квартира ':' · Апартаменты ')+field('flat');
  doneScreen.querySelector('.explanation').textContent=explanation;
  details.replaceChildren();
  textField.value='';form.elements.namedItem('consent').checked=false;
@@ -65,11 +65,11 @@ function busy(state){
 }
 function showLimit(){
  if(!config)return;
- const over=files.length>config.maxFiles||files.reduce((s,f)=>s+f.size,0)>config.maxBytes;
+ const over=files.some(f=>!f.size||f.size>config.maxFile)||files.length>config.maxFiles||files.reduce((s,f)=>s+f.size,0)>config.maxBytes;
  const hint=document.querySelector('#limits');
  hint.classList.toggle('err',over);
- hint.textContent='До '+config.maxFiles+' файлов, всего до '+sizeOf(config.maxBytes)+'.';
- if(over)message('Уменьшите количество или общий размер файлов.',true);
+ hint.textContent='До '+config.maxFiles+' файлов, до '+sizeOf(config.maxFile)+' каждый. Всего до '+sizeOf(config.maxBytes)+'.';
+ if(over)message('Проверьте размер и количество вложений. Удалите пустые файлы.',true);
  return over
 }
 form.addEventListener('attachmentschange',showLimit);
@@ -86,7 +86,7 @@ async function configure(){
   const cfg=await res.json();
   if(!['mock','smtp'].includes(cfg.mode)||!cfg.maxBytes||!cfg.maxFiles)throw Error();
   config=cfg;
-  note.textContent=cfg.mode==='mock'?'Тестовый режим. Используйте вымышленные данные. Письмо останется на этом компьютере до 10 минут.':'После отправки письмо поступит на почтовый шлюз Service Desk.';
+  note.textContent=cfg.mode==='mock'?'Тестовый режим. Используйте вымышленные данные. Заявка сохраняется локально. Письма наружу не отправляются.':'После приёма заявки появится код обращения.';
   showLimit();
  }catch{
   note.textContent='Сервер недоступен. Проверьте подключение и повторите попытку.';
@@ -94,20 +94,20 @@ async function configure(){
 }
 function receipt(r){
  const mock=r.mode==='mock';
- completeForm(mock?'Тестовое письмо принято локальным сервером. В Service Desk ничего не отправлено.':'Почтовый шлюз принял письмо для Service Desk.');
- const ref=document.createElement('div');ref.className='ref';ref.textContent='Код отправки · '+r.id;details.append(ref);
- if(!mock)return;
- const save=document.createElement('button');save.className='save';save.type='button';save.textContent='Скачать письмо с вложениями (.eml)';
+ completeForm(mock?'Тестовая заявка сохранена локально.':'После регистрации обращения Service Desk отправит подтверждение на указанную почту.');
+ const ref=document.createElement('div');ref.className='ref';ref.textContent='Код обращения · '+r.id;details.append(ref);
+ if(!mock||!r.key)return;
+ const save=document.createElement('button');save.className='save';save.type='button';save.textContent='Скачать письмо в SD (.eml)';
  save.onclick=async()=>{
   save.disabled=true;
   try{
    const res=await fetch('/api/preview',{method:'POST',headers:{'X-Preview-Key':r.key}});
-   if(!res.ok){save.textContent='Копия письма недоступна';return}
-   const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='nametkin-tower-'+r.id+'.eml';a.click();
+   if(!res.ok){save.textContent='Письмо ещё не готово. Нажмите повторно';return}
+   const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='sd-'+r.id+'.eml';a.click();
    setTimeout(()=>URL.revokeObjectURL(a.href),60000)
   }catch{save.textContent='Повторить скачивание письма'}finally{save.disabled=false}
  };
- details.append(save)
+ details.append(save);
 }
 form.onsubmit=async e=>{
  e.preventDefault();
@@ -119,9 +119,21 @@ form.onsubmit=async e=>{
  const data=new FormData(form);
  for(const file of files)data.append('files',file,file.name);
  attempt??=crypto.randomUUID();
- busy(true);message('Передаём письмо и вложения…');
+ busy(true);message('Сохраняем заявку…');
  try{
-  const res=await fetch('/api/remarks',{method:'POST',body:data,headers:{'Idempotency-Key':attempt,'X-Mail-Mode':config.mode},signal:AbortSignal.timeout(100000)});
+  const res=await new Promise((resolve,reject)=>{
+   const xhr=new XMLHttpRequest();
+   xhr.open('POST','/api/remarks');
+   xhr.setRequestHeader('Idempotency-Key',attempt);
+   xhr.setRequestHeader('X-Mail-Mode',config.mode);
+   xhr.timeout=3600000;
+   xhr.upload.onprogress=e=>{
+    if(e.lengthComputable)submitButton.textContent=e.loaded===e.total?'Сохраняем…':'Загрузка · '+Math.floor(100*e.loaded/e.total)+'%';
+   };
+   xhr.onerror=xhr.ontimeout=xhr.onabort=reject;
+   xhr.onload=()=>resolve({status:xhr.status,ok:xhr.status===202,json:()=>JSON.parse(xhr.responseText)});
+   xhr.send(data);
+  });
   if(res.status===429)return message('Слишком много запросов. Повторите через минуту.',true);
   if(res.status===413)return message('Размер или количество вложений превышает лимит. Уменьшите объём заявки.',true);
   const result=await res.json();

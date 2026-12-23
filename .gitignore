@@ -26,3 +26,6 @@ compose.override.yaml
 !.env.example
 compose.override.yml
 docker-compose.override.yml
+
+.data/
+*.sqlite*

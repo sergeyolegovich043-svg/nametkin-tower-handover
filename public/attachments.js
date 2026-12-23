@@ -46,7 +46,7 @@ function addCard(f){
    full.src=url;viewer.querySelector('.stage').replaceChildren(full);
    viewer.querySelector('figcaption').textContent=f.name+' · '+sizeOf(f.size);viewer.showModal()
   };
-  if(video)media.preload='auto';
+  if(video)media.preload='metadata';
   media.src=url;
  }
  remove.onclick=()=>{

@@ -7,6 +7,7 @@ services:
         format: raw
     environment:
       NODE_ENV: production
+      DATA_DIR: /data
       PORT: "18766"
       BIND_ADDRESS: 0.0.0.0
       SMTP_PASS_FILE: /run/secrets/smtp_password
@@ -14,6 +15,8 @@ services:
       - smtp_password
     ports:
       - "127.0.0.1:18766:18766"
+    volumes:
+      - handover_data:/data
     init: true
     restart: unless-stopped
     stop_grace_period: 120s
@@ -30,3 +33,6 @@ services:
 secrets:
   smtp_password:
     file: ${CONFIG_DIR:-/etc/nametkin}/smtp_password
+
+volumes:
+  handover_data:
